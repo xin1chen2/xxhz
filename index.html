@@ -1,0 +1,331 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>汉字消消乐 - 识字闯关</title>
+    <!-- 引入书法字体 -->
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/lxgw-wenkai-screen-webfont@1.1.0/style.css" />
+    <style>
+        :root {
+            --bg-color: #f7f9fc;
+            --primary-pink: #ff8fab;
+            --accent-blue: #72efdd;
+            --mizige-red: #ffcfd2;
+            --text-dark: #333;
+        }
+
+        body {
+            margin: 0;
+            background-color: var(--bg-color);
+            font-family: "LXGW WenKai Screen", sans-serif;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            min-height: 100vh;
+            user-select: none;
+        }
+
+        /* 顶部状态栏 */
+        .header {
+            width: 100%;
+            padding: 20px 0;
+            background: white;
+            box-shadow: 0 4px 15px rgba(0,0,0,0.05);
+            text-align: center;
+            border-bottom-left-radius: 30px;
+            border-bottom-right-radius: 30px;
+            position: sticky;
+            top: 0;
+            z-index: 100;
+        }
+        h1 { margin: 0; color: var(--primary-pink); font-size: 24px; }
+        #progress { margin-top: 5px; color: #888; font-size: 14px; }
+
+        /* 游戏区域 */
+        #game-board {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
+            gap: 35px 15px;
+            width: 95%;
+            max-width: 800px;
+            padding: 30px 10px 120px;
+        }
+
+        .card-wrapper {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            transition: all 0.4s ease;
+        }
+
+        /* 1. 拼音：米字格外侧上方 */
+        .pinyin-box {
+            font-size: 16px;
+            color: var(--primary-pink);
+            font-weight: bold;
+            height: 22px;
+            margin-bottom: 6px;
+        }
+
+        /* 2. 米字格：核心点读区 */
+        .mizige {
+            width: 80px;
+            height: 80px;
+            background: #fff;
+            border: 2px solid var(--mizige-red);
+            border-radius: 12px;
+            position: relative;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            font-size: 50px;
+            color: var(--text-dark);
+            cursor: pointer;
+            box-shadow: 0 5px 0 var(--mizige-red);
+            /* 标准米字格辅助线 */
+            background-image: 
+                linear-gradient(to right, transparent 49%, var(--mizige-red) 50%, transparent 51%),
+                linear-gradient(to bottom, transparent 49%, var(--mizige-red) 50%, transparent 51%),
+                linear-gradient(45deg, transparent 49.5%, var(--mizige-red) 50%, transparent 50.5%),
+                linear-gradient(-45deg, transparent 49.5%, var(--mizige-red) 50%, transparent 50.5%);
+        }
+
+        /* 3. 小喇叭：米字格下方 */
+        .speaker-btn {
+            margin-top: 12px;
+            width: 32px;
+            height: 32px;
+            background: #fff;
+            border: 1px solid #eee;
+            border-radius: 50%;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            cursor: pointer;
+            font-size: 16px;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.08);
+            transition: 0.2s;
+        }
+        .speaker-btn:hover { background: var(--bg-color); transform: scale(1.1); }
+
+        /* 点读时的状态 */
+        .listening {
+            border-color: var(--accent-blue) !important;
+            box-shadow: 0 0 20px var(--accent-blue) !important;
+            animation: pulse 1s infinite;
+        }
+        @keyframes pulse {
+            0%, 100% { transform: scale(1); }
+            50% { transform: scale(1.05); }
+        }
+
+        /* 消除动画 */
+        .vanish { transform: scale(0) rotate(20deg); opacity: 0; }
+
+        /* 底部导航 */
+        .footer {
+            position: fixed;
+            bottom: 0;
+            width: 100%;
+            background: rgba(255,255,255,0.95);
+            padding: 15px 0;
+            text-align: center;
+            box-shadow: 0 -4px 10px rgba(0,0,0,0.03);
+            border-top-left-radius: 25px;
+            border-top-right-radius: 25px;
+            backdrop-filter: blur(5px);
+        }
+        #hint-text { font-size: 15px; color: #666; font-weight: bold; }
+
+        /* 错误抖动 */
+        .shake { animation: shake 0.4s; }
+        @keyframes shake {
+            0%, 100% { transform: translateX(0); }
+            25% { transform: translateX(-8px); }
+            75% { transform: translateX(8px); }
+        }
+    </style>
+</head>
+<body>
+
+<div class="header">
+    <h1>汉字消消乐</h1>
+    <div id="progress">学习进度: 0 / 90</div>
+</div>
+
+<div id="game-board"></div>
+
+<div class="footer">
+    <div id="hint-text">大声读出汉字，读对就能消除哦！</div>
+</div>
+
+<script>
+    // 90个汉字全数据
+    const DATA = [
+        {c:"一",p:"yī"},{c:"二",p:"èr"},{c:"三",p:"sān"},{c:"四",p:"sì"},{c:"五",p:"wǔ"},{c:"六",p:"liù"},{c:"七",p:"qī"},{c:"八",p:"bā"},{c:"九",p:"jiǔ"},{c:"十",p:"shí"},
+        {c:"山",p:"shān"},{c:"木",p:"mù"},{c:"寸",p:"cùn"},{c:"村",p:"cūn"},{c:"人",p:"rén"},{c:"大",p:"dà"},{c:"天",p:"tiān"},{c:"地",p:"dì"},{c:"我",p:"wǒ"},{c:"今",p:"jīn"},
+        {c:"年",p:"nián"},{c:"你",p:"nǐ"},{c:"也",p:"yě"},{c:"他",p:"tā"},{c:"了",p:"le"},{c:"子",p:"zǐ"},{c:"字",p:"zì"},{c:"学",p:"xué"},{c:"入",p:"rù"},{c:"门",p:"mén"},
+        {c:"们",p:"men"},{c:"日",p:"rì"},{c:"月",p:"yuè"},{c:"火",p:"huǒ"},{c:"水",p:"shuǐ"},{c:"川",p:"chuān"},{c:"雨",p:"yǔ"},
+        {c:"父",p:"fù"},{c:"母",p:"mǔ"},{c:"来",p:"lái"},{c:"去",p:"qù"},{c:"森",p:"sēn"},{c:"林",p:"lín"},{c:"上",p:"shàng"},{c:"下",p:"xià"},{c:"教",p:"jiào"},{c:"室",p:"shì"},
+        {c:"宝",p:"bǎo"},{c:"贝",p:"bèi"},{c:"婴",p:"yīng"},{c:"儿",p:"ér"},{c:"樱",p:"yīng"},{c:"花",p:"huā"},{c:"本",p:"běn"},{c:"丁",p:"dīng"},{c:"町",p:"dīng"},{c:"番",p:"fān"},
+        {c:"号",p:"hào"},{c:"神",p:"shén"},{c:"社",p:"shè"},{c:"农",p:"nóng"},{c:"园",p:"yuán"},{c:"万",p:"wàn"},{c:"什",p:"shén"},{c:"么",p:"me"},
+        {c:"春",p:"chūn"},{c:"夏",p:"xià"},{c:"秋",p:"qiū"},{c:"冬",p:"dōng"},{c:"米",p:"mǐ"},{c:"瓜",p:"guā"},{c:"苗",p:"miáo"},{c:"心",p:"xīn"},{c:"中",p:"zhōng"},{c:"深",p:"shēn"},
+        {c:"浅",p:"qiǎn"},{c:"组",p:"zǔ"},{c:"鸟",p:"niǎo"},{c:"鸣",p:"míng"},{c:"休",p:"息"},{c:"古",p:"gǔ"},{c:"画",p:"huà"},{c:"左",p:"zuǒ"},{c:"右",p:"yòu"},
+        {c:"羽",p:"毛"},{c:"没",p:"yǒu"},{c:"鹅",p:"é"}
+    ];
+
+    let clearedSet = new Set(JSON.parse(localStorage.getItem('hz_final_v5')) || []);
+    let isListening = false;
+    let audioContext = null;
+
+    // 核心优化：强制 44.1kHz 采样率同步
+    async function initAudio() {
+        if (!audioContext) {
+            try {
+                audioContext = new (window.AudioContext || window.webkitAudioContext)({
+                    sampleRate: 44100, // 强制指定采样率，解决 Chrome 静默失败
+                });
+            } catch (e) {
+                console.warn("AudioContext 初始化失败", e);
+            }
+        }
+        if (audioContext && audioContext.state === 'suspended') {
+            await audioContext.resume();
+        }
+    }
+
+    function playSuccessTone() {
+        if (!audioContext) return;
+        const notes = [523.25, 659.25, 783.99, 1046.50];
+        notes.forEach((freq, i) => {
+            const osc = audioContext.createOscillator();
+            const gain = audioContext.createGain();
+            osc.connect(gain); gain.connect(audioContext.destination);
+            osc.frequency.value = freq;
+            gain.gain.setValueAtTime(0, audioContext.currentTime + i * 0.1);
+            gain.gain.linearRampToValueAtTime(0.2, audioContext.currentTime + i * 0.1 + 0.05);
+            gain.gain.linearRampToValueAtTime(0, audioContext.currentTime + i * 0.1 + 0.2);
+            osc.start(audioContext.currentTime + i * 0.1);
+            osc.stop(audioContext.currentTime + i * 0.1 + 0.2);
+        });
+    }
+
+    function render() {
+        const board = document.getElementById('game-board');
+        board.innerHTML = '';
+        DATA.forEach(item => {
+            if (clearedSet.has(item.c)) return;
+
+            const wrapper = document.createElement('div');
+            wrapper.className = 'card-wrapper';
+            wrapper.innerHTML = `
+                <div class="pinyin-box">${item.p}</div>
+                <div class="mizige">${item.c}</div>
+                <div class="speaker-btn">🔊</div>
+            `;
+
+            const mizige = wrapper.querySelector('.mizige');
+            const speaker = wrapper.querySelector('.speaker-btn');
+
+            // 电脑端优化：使用 mousedown 配合异步 AudioContext 激活
+            mizige.onmousedown = async (e) => {
+                await initAudio();
+                handleListen(item.c, mizige, wrapper);
+            };
+
+            speaker.onmousedown = (e) => {
+                e.stopPropagation();
+                playTts(item.c);
+            };
+
+            board.appendChild(wrapper);
+        });
+        document.getElementById('progress').innerText = `学习进度: ${clearedSet.size} / 90`;
+    }
+
+    function playTts(text) {
+        const u = new SpeechSynthesisUtterance(text);
+        u.lang = 'zh-CN';
+        u.rate = 0.8;
+        window.speechSynthesis.speak(u);
+    }
+
+    function handleListen(char, el, wrapper) {
+        if (isListening) return;
+
+        const SpeechClass = window.SpeechRecognition || window.webkitSpeechRecognition;
+        if (!SpeechClass) {
+            alert("您的浏览器版本过低，请使用最新版 Chrome 或 Safari");
+            return;
+        }
+
+        // 每次点击实时实例化识别对象
+        const rec = new SpeechClass();
+        rec.lang = 'zh-CN';
+        rec.interimResults = false;
+        rec.maxAlternatives = 1;
+
+        isListening = true;
+        el.classList.add('listening');
+        document.getElementById('hint-text').innerText = "请读出: " + char;
+
+        // 5秒强制超时重置
+        const failTimer = setTimeout(() => {
+            if (isListening) {
+                rec.abort();
+                stopListen();
+                document.getElementById('hint-text').innerText = "连接超时，请重试或检查网络。";
+            }
+        }, 5000);
+
+        rec.onresult = (event) => {
+            clearTimeout(failTimer);
+            const result = event.results[0][0].transcript;
+            console.log("识别到:", result);
+
+            if (result.includes(char)) {
+                playSuccessTone();
+                wrapper.classList.add('vanish');
+                setTimeout(() => {
+                    clearedSet.add(char);
+                    localStorage.setItem('hz_final_v5', JSON.stringify([...clearedSet]));
+                    render();
+                }, 400);
+            } else {
+                el.classList.add('shake');
+                setTimeout(() => el.classList.remove('shake'), 400);
+                document.getElementById('hint-text').innerText = "你说的是: " + result + "，不对哦。";
+            }
+        };
+
+        rec.onerror = (e) => {
+            clearTimeout(failTimer);
+            console.error("识别错误类型:", e.error);
+            if (e.error === 'network') {
+                alert("电脑版 Chrome 需要连接 Google 服务器，识别失败。请尝试 Safari 或检查网络。");
+            }
+            stopListen();
+        };
+
+        rec.onend = stopListen;
+
+        function stopListen() {
+            isListening = false;
+            el.classList.remove('listening');
+            if (document.getElementById('hint-text').innerText.includes("请读出")) {
+                document.getElementById('hint-text').innerText = "大声读出汉字，读对就能消除哦！";
+            }
+        }
+
+        try {
+            rec.start();
+        } catch (err) {
+            stopListen();
+        }
+    }
+
+    window.onload = render;
+</script>
+</body>
+</html>
